@@ -1,5 +1,5 @@
 from django import forms
-from .models import StudentProfile, MentorProfile, Application, Step, Comment, Document
+from .models import StudentProfile, MentorProfile, Application, Step, Comment, Document, Message
 
 
 class StudentProfileForm(forms.ModelForm):
@@ -55,7 +55,8 @@ class CommentForm(forms.ModelForm):
         fields  = ('text',)
         widgets = {
             'text': forms.Textarea(attrs={
-                'class': 'form-input', 'rows': 3, 'placeholder': 'Write a comment…',
+                'class': 'form-input', 'rows': 2, 'placeholder': 'Type a message…',
+                'style': 'resize:none;',
             }),
         }
 
@@ -68,3 +69,23 @@ class DocumentForm(forms.ModelForm):
             'title': forms.TextInput(attrs={'class': 'form-input', 'placeholder': 'Document name'}),
             'file': forms.ClearableFileInput(attrs={'class': 'form-input'}),
         }
+
+    def clean_file(self):
+        f = self.cleaned_data.get('file')
+        if f and f.size > 1 * 1024 * 1024:  # 1 MB
+            raise forms.ValidationError('File size must not exceed 1 MB.')
+        return f
+
+
+class MessageForm(forms.ModelForm):
+    class Meta:
+        model   = Message
+        fields  = ('body',)
+        widgets = {
+            'body': forms.Textarea(attrs={
+                'class': 'form-input',
+                'rows': 3,
+                'placeholder': 'Type your message…',
+            }),
+        }
+        labels = {'body': ''}

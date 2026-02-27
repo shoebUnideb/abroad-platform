@@ -2,7 +2,7 @@ from django.contrib import admin
 from .models import (
     StudentProfile, MentorProfile,
     Assignment, Application,
-    Step, Comment, Document,
+    Step, Comment, Document, Message,
 )
 
 
@@ -150,3 +150,18 @@ class DocumentAdmin(admin.ModelAdmin):
     list_display  = ('title', 'uploaded_by', 'step', 'application', 'created_at')
     list_filter   = ('uploaded_by',)
     readonly_fields = ('created_at',)
+
+
+# ---------------------------------------------------------------------------
+# Message
+# ---------------------------------------------------------------------------
+
+@admin.register(Message)
+class MessageAdmin(admin.ModelAdmin):
+    list_display  = ('sender', 'receiver', 'body_preview', 'timestamp', 'is_read')
+    list_filter   = ('is_read',)
+    readonly_fields = ('sender', 'receiver', 'body', 'timestamp')
+
+    def body_preview(self, obj):
+        return obj.body[:60]
+    body_preview.short_description = 'Message'

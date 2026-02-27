@@ -24,4 +24,12 @@ urlpatterns = [
     path('steps/<int:pk>/review/',            views.step_review,               name='step_review'),
     path('steps/<int:pk>/comment/',           views.step_comment_add,          name='step_comment_add'),
     path('steps/<int:pk>/document/',          views.step_document_upload,      name='step_document_upload'),
+
+    # ── Documents
+    path('documents/<int:pk>/delete/',        views.document_delete,           name='document_delete'),
+
+    # ── Chat (Mentor ↔ Admin)
+    path('chat/',                             views.chat_with_admin,           name='chat_with_admin'),
+    path('chat/inbox/',                       views.chat_inbox,                name='chat_inbox'),
+    path('chat/<int:mentor_id>/',             views.chat_thread_admin,         name='chat_thread_admin'),
 ]

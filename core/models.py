@@ -249,3 +249,31 @@ class Document(models.Model):
         verbose_name = 'Document'
         verbose_name_plural = 'Documents'
         ordering = ['-created_at']
+
+
+# ---------------------------------------------------------------------------
+# 8. Message  (mentor ↔ superadmin direct chat)
+# ---------------------------------------------------------------------------
+
+class Message(models.Model):
+    sender   = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.CASCADE,
+        related_name='sent_messages',
+    )
+    receiver = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.CASCADE,
+        related_name='received_messages',
+    )
+    body      = models.TextField()
+    timestamp = models.DateTimeField(auto_now_add=True)
+    is_read   = models.BooleanField(default=False)
+
+    def __str__(self):
+        return f"{self.sender.username} → {self.receiver.username}: {self.body[:40]}"
+
+    class Meta:
+        verbose_name = 'Message'
+        verbose_name_plural = 'Messages'
+        ordering = ['timestamp']

@@ -4,10 +4,11 @@ from django.contrib import messages
 from django.http import Http404
 
 from accounts.decorators import student_required, mentor_required, approved_required
-from .models import StudentProfile, MentorProfile, Assignment, Application, Step, Comment, Document
+from accounts.models import CustomUser
+from .models import StudentProfile, MentorProfile, Assignment, Application, Step, Comment, Document, Message
 from .forms import (
     StudentProfileForm, MentorProfileForm,
-    ApplicationForm, StepForm, CommentForm, DocumentForm,
+    ApplicationForm, StepForm, CommentForm, DocumentForm, MessageForm,
 )
 
 
@@ -249,6 +250,10 @@ def application_document_upload(request, pk):
             doc.uploaded_by = user
             doc.save()
             messages.success(request, "Document uploaded.")
+        else:
+            for field_errors in form.errors.values():
+                for err in field_errors:
+                    messages.error(request, err)
 
     return redirect('core:application_detail', pk=pk)
 
@@ -425,8 +430,37 @@ def step_document_upload(request, pk):
             doc.uploaded_by = user
             doc.save()
             messages.success(request, "Document uploaded.")
+        else:
+            for field_errors in form.errors.values():
+                for err in field_errors:
+                    messages.error(request, err)
 
     return redirect('core:step_detail', pk=pk)
+
+
+@login_required
+@approved_required
+def document_delete(request, pk):
+    doc = get_object_or_404(Document, pk=pk)
+    if doc.uploaded_by != request.user:
+        messages.error(request, "You can only delete documents you uploaded.")
+    elif request.method == 'POST':
+        # Determine where to redirect before deleting
+        if doc.step:
+            redirect_url = ('core:step_detail', doc.step.pk)
+        else:
+            redirect_url = ('core:application_detail', doc.application.pk)
+        # Remove file from disk
+        if doc.file and doc.file.storage.exists(doc.file.name):
+            doc.file.delete(save=False)
+        doc.delete()
+        messages.success(request, "Document deleted.")
+        return redirect(redirect_url[0], pk=redirect_url[1])
+
+    # Fallback: redirect back to wherever the doc belongs
+    if doc.step:
+        return redirect('core:step_detail', pk=doc.step.pk)
+    return redirect('core:application_detail', pk=doc.application.pk)
 
 
 @login_required
@@ -452,5 +486,108 @@ def step_detail(request, pk):
         'documents': documents,
         'comment_form': CommentForm(),
         'document_form': DocumentForm(),
+    })
+
+
+# ─────────────────────────────────────────────
+#  Chat: Mentor ↔ Superadmin
+# ─────────────────────────────────────────────
+
+@login_required
+def chat_with_admin(request):
+    """Mentor-side: opens the thread with the superadmin."""
+    if not request.user.role == 'mentor':
+        raise Http404
+
+    try:
+        admin_user = CustomUser.objects.filter(role='superadmin').first()
+    except CustomUser.DoesNotExist:
+        admin_user = None
+
+    messages_qs = Message.objects.none()
+    if admin_user:
+        messages_qs = Message.objects.filter(
+            sender=request.user, receiver=admin_user
+        ) | Message.objects.filter(
+            sender=admin_user, receiver=request.user
+        )
+        messages_qs = messages_qs.order_by('timestamp')
+        # mark admin's messages as read
+        messages_qs.filter(receiver=request.user, is_read=False).update(is_read=True)
+
+    form = MessageForm()
+    if request.method == 'POST':
+        form = MessageForm(request.POST)
+        if form.is_valid() and admin_user:
+            msg = form.save(commit=False)
+            msg.sender   = request.user
+            msg.receiver = admin_user
+            msg.save()
+            return redirect('core:chat_with_admin')
+
+    return render(request, 'core/chat_thread.html', {
+        'chat_messages': messages_qs,
+        'form': form,
+        'other_user': admin_user,
+        'is_mentor_view': True,
+    })
+
+
+@login_required
+def chat_inbox(request):
+    """Superadmin-side: list of mentors who have messaged."""
+    if not request.user.role == 'superadmin':
+        raise Http404
+
+    mentor_users = CustomUser.objects.filter(role='mentor')
+    inbox = []
+    for mentor in mentor_users:
+        thread_exists = Message.objects.filter(
+            sender=mentor, receiver=request.user
+        ).exists() or Message.objects.filter(
+            sender=request.user, receiver=mentor
+        ).exists()
+        if thread_exists:
+            unread = Message.objects.filter(sender=mentor, receiver=request.user, is_read=False).count()
+            last_msg = Message.objects.filter(
+                sender=mentor, receiver=request.user
+            ).union(
+                Message.objects.filter(sender=request.user, receiver=mentor)
+            ).order_by('-timestamp').first()
+            inbox.append({'mentor': mentor, 'unread': unread, 'last_msg': last_msg})
+
+    return render(request, 'core/chat_inbox.html', {'inbox': inbox})
+
+
+@login_required
+def chat_thread_admin(request, mentor_id):
+    """Superadmin-side: view & reply in a thread with a specific mentor."""
+    if not request.user.role == 'superadmin':
+        raise Http404
+
+    mentor_user = get_object_or_404(CustomUser, pk=mentor_id, role='mentor')
+    messages_qs = (
+        Message.objects.filter(sender=request.user, receiver=mentor_user) |
+        Message.objects.filter(sender=mentor_user, receiver=request.user)
+    ).order_by('timestamp')
+    # mark mentor's messages as read
+    messages_qs.filter(receiver=request.user, is_read=False).update(is_read=True)
+
+    form = MessageForm()
+    if request.method == 'POST':
+        form = MessageForm(request.POST)
+        if form.is_valid():
+            msg = form.save(commit=False)
+            msg.sender   = request.user
+            msg.receiver = mentor_user
+            msg.save()
+            return redirect('core:chat_thread_admin', mentor_id=mentor_id)
+
+    return render(request, 'core/chat_thread.html', {
+        'chat_messages': messages_qs,
+        'form': form,
+        'other_user': mentor_user,
+        'is_mentor_view': False,
+        'mentor_id': mentor_id,
     })
 
